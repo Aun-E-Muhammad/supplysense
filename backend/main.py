@@ -1,0 +1,83 @@
+from pathlib import Path
+
+import joblib
+import pandas as pd
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+
+# Load everything once, when the server starts
+ART = Path(__file__).parent / "artifacts"
+sales = pd.read_csv(ART / "sales_2017.csv.gz", parse_dates=["date"])
+stores = pd.read_csv(ART / "stores.csv")
+holidays = set(pd.read_csv(ART / "holidays.csv", parse_dates=["date"])["date"])
+families = dict(pd.read_csv(ART / "families.csv").values)  # name -> code
+model = joblib.load(ART / "model.joblib")
+
+app = FastAPI(title="SupplySense API")
+# Open to any website for now; limit to your frontend URL at deployment
+app.add_middleware(CORSMiddleware, allow_origins=["*"],
+                   allow_methods=["*"], allow_headers=["*"])
+
+
+def filtered(store: int | None, family: str | None):
+    df = sales
+    if store is not None:
+        df = df[df["store_nbr"] == store]
+    if family is not None:
+        df = df[df["family"] == family]
+    return df
+
+
+@app.get("/filters")
+def filters():
+    return {"stores": sorted(stores["store_nbr"].tolist()),
+            "families": sorted(families),
+            "last_date": str(sales["date"].max().date())}
+
+
+@app.get("/summary")
+def summary(store: int | None = None, family: str | None = None):
+    df = filtered(store, family)
+    if df.empty:
+        raise HTTPException(404, "No data for this selection")
+    daily = df.groupby("date")["sales"].sum()
+    return {"total_sales": round(float(daily.sum()), 1),
+            "average_daily_sales": round(float(daily.mean()), 1),
+            "stores": int(df["store_nbr"].nunique()),
+            "families": int(df["family"].nunique())}
+
+
+@app.get("/trend")
+def trend(store: int | None = None, family: str | None = None):
+    daily = filtered(store, family).groupby("date")["sales"].sum()
+    return [{"date": str(d.date()), "sales": round(float(v), 1)}
+            for d, v in daily.items()]
+
+
+@app.get("/predict")
+def predict(store: int, family: str, date: str, onpromotion: int = 0):
+    try:
+        day = pd.Timestamp(date)
+    except ValueError:
+        raise HTTPException(400, "Use a date like 2017-08-20")
+
+    last = sales["date"].max()
+    if not last < day <= last + pd.Timedelta(days=7):
+        raise HTTPException(400, "Date must be within 7 days after the last data date")
+
+    history = filtered(store, family).set_index("date")["sales"]
+    lag_days = [day - pd.Timedelta(days=d) for d in (7, 14, 21, 28)]
+    if family not in families or not all(d in history.index for d in lag_days):
+        raise HTTPException(404, "Not enough history for this store and family")
+
+    lags = [float(history[d]) for d in lag_days]
+    row = pd.DataFrame([{
+        "lag_7": lags[0], "lag_14": lags[1], "lag_21": lags[2], "lag_28": lags[3],
+        "avg_4wk": sum(lags) / 4,
+        "weekday": day.dayofweek, "month": day.month,
+        "holiday": int(day in holidays),
+        "onpromotion": onpromotion, "store_nbr": store,
+        "family_code": families[family],
+    }])
+    return {"predicted_sales": round(float(model.predict(row)[0]), 1),
+            "note": "Model estimate of retail sales, not a guaranteed order quantity"}
