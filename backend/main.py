@@ -141,3 +141,32 @@ def restock(store: int, family: str, stock: float = 0, onpromotion: int = 0, z: 
             "forecast_total": round(total, 1),
             "safety_stock": round(safety, 1),
             "suggested_delivery": round(max(0.0, total + safety - stock), 1)}
+# Paste this at the bottom of backend/main.py
+@app.get("/insights")
+def insights():
+    daily = sales.groupby("date")["sales"].sum()
+
+    order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    weekday = daily.groupby(daily.index.day_name()).mean().reindex(order).dropna()
+
+    day_type = daily.index.isin(list(holidays))
+    holiday = daily.groupby(day_type).mean()
+
+    per_store = sales.groupby(["store_nbr", "date"], as_index=False)["sales"].sum()
+    store_type = per_store.merge(stores[["store_nbr", "type"]], on="store_nbr").groupby("type")["sales"].mean()
+
+    top = sales.groupby("family")["sales"].sum().nlargest(5).index
+    chosen = sales[sales["family"].isin(top)]
+    promo = chosen.groupby(["family", chosen["onpromotion"] > 0])["sales"].mean().unstack()
+
+    def value(v):
+        return None if pd.isna(v) else round(float(v), 1)
+
+    return {
+        "weekday": [{"name": k[:3], "sales": value(v)} for k, v in weekday.items()],
+        "holiday": [{"name": "Holiday or event" if k else "Normal day", "sales": value(v)}
+                    for k, v in holiday.items()],
+        "store_type": [{"name": k, "sales": value(v)} for k, v in store_type.items()],
+        "promotion": [{"name": f, "without": value(promo.loc[f].get(False)),
+                       "with": value(promo.loc[f].get(True))} for f in top],
+    }

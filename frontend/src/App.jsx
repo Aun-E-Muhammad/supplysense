@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AreaChart, Area, PieChart, Pie, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer } from "recharts";
+import { AreaChart, Area, BarChart, Bar, LineChart, Line, Legend, PieChart, Pie, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer } from "recharts";
 
 // On Vercel, set VITE_API_URL to your Render backend address
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
@@ -43,7 +43,7 @@ const short = (v) => Intl.NumberFormat("en", { notation: "compact" }).format(v);
 // Display names only; the data and API keep the original names
 const label = (f) => f.replace(/^GROCERY II$/, "GROCERY 2").replace(/^GROCERY I$/, "GROCERY 1");
 const num = (v) => Number(v).toLocaleString();
-const TABS = ["Overview", "Restock Planner", "Explore", "Predict", "Assistant", "About"];
+const TABS = ["Overview", "Restock Planner", "Explore", "Compare Stores", "Insights", "Predict", "Assistant", "About"];
 
 export default function App() {
   const [tab, setTab] = useState("Overview");
@@ -106,6 +106,8 @@ export default function App() {
       {(tab === "Overview" || tab === "Explore") && !data && !error && <div className="box">Loading…</div>}
       {tab === "Overview" && data && <Overview data={data} />}
       {tab === "Restock Planner" && options && <Restock options={options} />}
+      {tab === "Compare Stores" && options && <Compare options={options} />}
+      {tab === "Insights" && <Insights />}
       {tab === "Explore" && data && <Explore rows={data.table} />}
       {tab === "Predict" && options && <Predict options={options} />}
       {tab === "Assistant" && <Assistant />}
@@ -306,6 +308,110 @@ function Restock({ options }) {
           </div>
         </>
       )}
+    </>
+  );
+}
+
+function Compare({ options }) {
+  const [a, setA] = useState(options.stores[0]);
+  const [b, setB] = useState(options.stores[1]);
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let current = true;
+    setResult(null);
+    setError("");
+    Promise.all([get("/daily", { store: a }), get("/daily", { store: b })])
+      .then(([first, second]) => current && setResult({ first, second }))
+      .catch((e) => current && setError(e.message));
+    return () => { current = false; };
+  }, [a, b]);
+
+  const rows = {};
+  if (result) {
+    result.first.forEach((r) => (rows[r.date] = { date: r.date, a: r.sales }));
+    result.second.forEach((r) => (rows[r.date] = { ...rows[r.date], date: r.date, b: r.sales }));
+  }
+  const merged = Object.values(rows).sort((x, y) => x.date.localeCompare(y.date));
+  const picker = (value, change) => (
+    <select value={value} onChange={(e) => change(Number(e.target.value))}>
+      {options.stores.map((s) => <option key={s} value={s}>Store {s}</option>)}
+    </select>
+  );
+
+  return (
+    <>
+      <div className="box">{picker(a, setA)} compared with {picker(b, setB)}</div>
+      {!result && <div className="box">{error || "Loading…"}</div>}
+      {result && (
+        <>
+          <div className="grid">
+            {[[a, result.first], [b, result.second]].map(([store, days], i) => (
+              <div className="box" key={i}>
+                <div className="muted">Store {store}: total sales in 2017</div>
+                <h2>{num(Math.round(sum(days, "sales")))}</h2>
+                <div className="muted">Average per day: {num(Math.round(sum(days, "sales") / days.length))}</div>
+              </div>
+            ))}
+          </div>
+          <div className="box">
+            <b>Daily sales</b>
+            <ResponsiveContainer width="100%" height={320}>
+              <LineChart data={merged}>
+                <CartesianGrid stroke="#222" vertical={false} />
+                <XAxis dataKey="date" stroke="#777" />
+                <YAxis stroke="#777" tickFormatter={short} />
+                <Tooltip {...tip} formatter={(v) => num(v)} />
+                <Legend />
+                <Line dataKey="a" name={`Store ${a}`} stroke="#22c55e" dot={false} />
+                <Line dataKey="b" name={`Store ${b}`} stroke="#3b82f6" dot={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function Insights() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    get("/insights").then(setData).catch((e) => setError(e.message));
+  }, []);
+
+  if (!data) return <div className="box">{error || "Loading…"}</div>;
+
+  const best = (rows) => rows.reduce((top, r) => (r.sales > top.sales ? r : top));
+  const chart = (title, note, rows, bars) => (
+    <div className="box">
+      <b>{title}</b>
+      <div className="muted">{note}</div>
+      <ResponsiveContainer width="100%" height={260}>
+        <BarChart data={rows}>
+          <CartesianGrid stroke="#222" vertical={false} />
+          <XAxis dataKey="name" stroke="#777" tickFormatter={label} />
+          <YAxis stroke="#777" tickFormatter={short} />
+          <Tooltip {...tip} labelFormatter={label} formatter={(v) => num(v)} cursor={{ fill: "#1f1f1f" }} />
+          {bars.length > 1 && <Legend />}
+          {bars.map(([key, name, color]) => <Bar key={key} dataKey={key} name={name} fill={color} radius={[6, 6, 0, 0]} />)}
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+  const one = [["sales", "Average daily sales", "#22c55e"]];
+
+  return (
+    <>
+      <p className="muted">Calculated live from 2017 data. These are patterns, not proof of cause.</p>
+      {chart("Sales by weekday", `Highest day: ${best(data.weekday).name}. Plan stock to arrive before it.`, data.weekday, one)}
+      {chart("Holidays and events", `Higher on average: ${best(data.holiday).name.toLowerCase()}.`, data.holiday, one)}
+      {chart("Sales by store type", `Type ${best(data.store_type).name} stores sell the most per day.`, data.store_type, one)}
+      {chart("Promotions, top 5 families", "Average sales per store per day, with and without promotion.", data.promotion,
+        [["without", "Without promotion", "#525252"], ["with", "With promotion", "#22c55e"]])}
     </>
   );
 }
