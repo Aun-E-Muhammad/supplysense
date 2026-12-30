@@ -27,6 +27,17 @@ nav button.on{background:#13251b;color:#22c55e}
 main{flex:1;min-width:0;padding:24px}
 .box{background:#141414;border:1px solid #262626;border-radius:14px;padding:18px;margin-bottom:16px;overflow-x:auto}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));column-gap:16px}.two>*{min-width:0}
+@media(max-width:800px){.two{grid-template-columns:1fr}}
+.fab{position:fixed;right:20px;bottom:20px;width:60px;height:60px;border-radius:50%;margin:0;border:0;background:#16a34a;font-size:24px;box-shadow:0 0 18px rgba(34,197,94,.55);z-index:20}
+.chat{position:fixed;right:12px;bottom:90px;width:min(3in,calc(100vw - 24px));height:min(5in,calc(100vh - 100px));display:flex;flex-direction:column;background:#141414;border:1px solid #2c2c2c;border-radius:16px;overflow:hidden;z-index:20;font-size:13px}
+.chat-head{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#102118;color:#4ade80}
+.chat-body{flex:1;overflow-y:auto;padding:10px;overflow-wrap:anywhere}
+.bubble{background:#1f1f1f;border-radius:12px;padding:8px 10px;margin:6px 24px 6px 0;white-space:pre-wrap}
+.bubble.me{background:#14532d;margin:6px 0 6px 24px}
+.faq{display:block;width:100%;text-align:left;margin:6px 0}
+.chat-input{display:flex;padding:6px;border-top:1px solid #2c2c2c}.chat-input input{flex:1;min-width:0}
+main{padding-bottom:100px}
 .split{display:grid;grid-template-columns:2fr 1fr;gap:16px}.split>*{min-width:0}
 .card{margin-bottom:16px}.card h2{margin:8px 0 4px;font-size:26px}
 .muted{color:#8a8a8a;font-size:13px}.up{color:#22c55e}.down{color:#f87171}
@@ -43,7 +54,7 @@ const short = (v) => Intl.NumberFormat("en", { notation: "compact" }).format(v);
 // Display names only; the data and API keep the original names
 const label = (f) => f.replace(/^GROCERY II$/, "GROCERY 2").replace(/^GROCERY I$/, "GROCERY 1");
 const num = (v) => Number(v).toLocaleString();
-const TABS = ["Overview", "Restock Planner", "Explore", "Compare Stores", "Insights", "Predict", "Assistant", "About"];
+const TABS = ["Overview", "Restock Planner", "Explore", "Compare Stores", "Insights", "Predict", "About"];
 
 export default function App() {
   const [tab, setTab] = useState("Overview");
@@ -110,9 +121,9 @@ export default function App() {
       {tab === "Insights" && <Insights />}
       {tab === "Explore" && data && <Explore rows={data.table} />}
       {tab === "Predict" && options && <Predict options={options} />}
-      {tab === "Assistant" && <Assistant />}
       {tab === "About" && <About />}
       </main>
+      <SenSai />
     </div>
   );
 }
@@ -390,7 +401,7 @@ function Insights() {
     <div className="box">
       <b>{title}</b>
       <div className="muted">{note}</div>
-      <ResponsiveContainer width="100%" height={260}>
+      <ResponsiveContainer width="100%" height={200}>
         <BarChart data={rows}>
           <CartesianGrid stroke="#222" vertical={false} />
           <XAxis dataKey="name" stroke="#777" tickFormatter={label} />
@@ -407,11 +418,13 @@ function Insights() {
   return (
     <>
       <p className="muted">Calculated live from 2017 data. These are patterns, not proof of cause.</p>
+      <div className="two">
       {chart("Sales by weekday", `Highest day: ${best(data.weekday).name}. Plan stock to arrive before it.`, data.weekday, one)}
       {chart("Holidays and events", `Higher on average: ${best(data.holiday).name.toLowerCase()}.`, data.holiday, one)}
       {chart("Sales by store type", `Type ${best(data.store_type).name} stores sell the most per day.`, data.store_type, one)}
       {chart("Promotions, top 5 families", "Average sales per store per day, with and without promotion.", data.promotion,
         [["without", "Without promotion", "#525252"], ["with", "With promotion", "#22c55e"]])}
+      </div>
     </>
   );
 }
@@ -446,39 +459,79 @@ function Predict({ options }) {
   );
 }
 
-function Assistant() {
-  const [question, setQuestion] = useState("");
-  const [reply, setReply] = useState(null);
-  const [status, setStatus] = useState("");
+const FAQS = [
+  "What is safety stock?",
+  "How do I calculate a reorder point?",
+  "What z value gives a 95% service level?",
+  "What is a fill rate?",
+  "How can I reduce spoilage of fresh produce?",
+  "How should I store bananas?",
+];
 
-  async function ask() {
-    if (!question.trim()) return;
-    setReply(null);
-    setStatus("Thinking…");
+function SenSai() {
+  const [open, setOpen] = useState(false);
+  const [chat, setChat] = useState([]);
+  const [question, setQuestion] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [faqs, setFaqs] = useState(false);
+
+  async function ask(text) {
+    if (!text.trim() || busy) return;
+    const last = [...chat].reverse().find((m) => m.answer);
+    setChat((c) => [...c, { question: text }]);
+    setQuestion("");
+    setFaqs(false);
+    setBusy(true);
+    let reply;
     try {
-      setReply(await get("/ask", { question }));
-      setStatus("");
+      reply = await get("/ask", { question: text, previous_question: last?.question || "", previous_answer: last?.answer.slice(0, 600) || "" });
     } catch (e) {
-      setStatus(e.message);
+      reply = { error: e.message };
     }
+    setChat((c) => [...c.slice(0, -1), { question: text, ...reply }]);
+    setBusy(false);
   }
 
   return (
-    <div className="box">
-      <input style={{ width: "70%" }} placeholder="e.g. What is safety stock?" value={question}
-        onChange={(e) => setQuestion(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ask()} />
-      <button className="on" onClick={ask}>Ask</button>
-      <p>{status}</p>
-      {reply && (
-        <>
-          <p style={{ whiteSpace: "pre-wrap" }}>{reply.answer}</p>
-          <h4>Retrieved sources</h4>
-          {reply.sources.map((s) => (
-            <p key={s.id}><b>[{s.id}] {s.file}, page {s.page}</b><br /><small>{s.snippet}…</small></p>
-          ))}
-        </>
+    <>
+      {open && (
+        <div className="chat">
+          <div className="chat-head">
+            <b>SenSai</b>
+            <span>
+              <button onClick={() => setFaqs(!faqs)}>FAQs</button>
+              <button aria-label="Close chat" onClick={() => setOpen(false)}>✕</button>
+            </span>
+          </div>
+          <div className="chat-body">
+            <div className="bubble">Hi, I'm SenSai. Ask me about stock and storing goods.</div>
+            {chat.map((m, i) => (
+              <div key={i}>
+                <div className="bubble me">{m.question}</div>
+                <div className="bubble">
+                  {m.answer || m.error || <i>Typing...</i>}
+                  {m.sources && (
+                    <details>
+                      <summary>Show sources</summary>
+                      {m.sources.map((s) => <p key={s.id}><b>[{s.id}] {s.file}</b><br />{s.snippet}…</p>)}
+                    </details>
+                  )}
+                </div>
+              </div>
+            ))}
+            {(chat.length === 0 || faqs) && FAQS.map((f) => (
+              <button className="faq" key={f} disabled={busy} onClick={() => ask(f)}>{f}</button>
+            ))}
+          </div>
+          <div className="chat-input">
+            <input placeholder="Ask SenSai" value={question} onChange={(e) => setQuestion(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && ask(question)} />
+            <button className="on" disabled={busy} onClick={() => ask(question)}>➤</button>
+          </div>
+        </div>
       )}
-    </div>
+      <button className="fab" aria-label="Open SenSai assistant" onClick={() => setOpen(!open)}>{open ? "✕" : "💬"}</button>
+    </>
   );
 }
 
