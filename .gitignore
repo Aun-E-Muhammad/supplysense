@@ -8,7 +8,7 @@ __pycache__/
 
 # Distribution / packaging
 backend/documents/
-backend/rag_index/
+
 .Python
 build/
 develop-eggs/

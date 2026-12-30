@@ -13,7 +13,7 @@ from pypdf import PdfReader
 
 BASE = Path(__file__).parent
 load_dotenv(BASE / ".env")
-DOCS = BASE / "documents"
+DOCS = BASE / "knowledge"
 INDEX = BASE / "rag_index"
 CHAT_MODEL = os.getenv("CHAT_MODEL", "gemini-3.5-flash-lite")
 EMBED_MODEL = os.getenv("EMBED_MODEL", "gemini-embedding-001")
@@ -26,13 +26,10 @@ def embeddings():
 def build_index():
     # 1. Load: one Document per PDF page, remembering file and page
     pages = []
-    for pdf in sorted(DOCS.glob("*.pdf")):
-        for number, page in enumerate(PdfReader(pdf).pages, start=1):
-            text = (page.extract_text() or "").strip()
-            if text:
-                pages.append(Document(page_content=text,
-                                      metadata={"source": pdf.name, "page": number}))
-        print("Loaded", pdf.name)
+    for note in sorted(DOCS.glob("*.md")):
+        pages.append(Document(page_content=note.read_text(encoding="utf-8"),
+                              metadata={"source": note.name, "page": 1}))
+        print("Loaded", note.name)
 
     # 2. Chunk: overlapping pieces, so ideas are not cut in half
     splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=150)
