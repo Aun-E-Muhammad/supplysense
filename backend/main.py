@@ -83,3 +83,9 @@ def predict(store: int, family: str, date: str, onpromotion: int = 0):
     }])
     return {"predicted_sales": round(float(model.predict(row)[0]), 1),
             "note": "Model estimate of retail sales, not a guaranteed order quantity"}
+@app.get("/by_family")
+def by_family(store: int | None = None):
+    grouped = filtered(store, None).groupby("family")["sales"].agg(["sum", "mean"])
+    return [{"family": name, "total": round(float(r["sum"]), 1),
+             "average": round(float(r["mean"]), 1)}
+            for name, r in grouped.iterrows()]
