@@ -43,7 +43,7 @@ const short = (v) => Intl.NumberFormat("en", { notation: "compact" }).format(v);
 // Display names only; the data and API keep the original names
 const label = (f) => f.replace(/^GROCERY II$/, "GROCERY 2").replace(/^GROCERY I$/, "GROCERY 1");
 const num = (v) => Number(v).toLocaleString();
-const TABS = ["Overview", "Explore", "Predict", "Assistant", "About"];
+const TABS = ["Overview", "Restock Planner", "Explore", "Predict", "Assistant", "About"];
 
 export default function App() {
   const [tab, setTab] = useState("Overview");
@@ -105,6 +105,7 @@ export default function App() {
 
       {(tab === "Overview" || tab === "Explore") && !data && !error && <div className="box">Loading…</div>}
       {tab === "Overview" && data && <Overview data={data} />}
+      {tab === "Restock Planner" && options && <Restock options={options} />}
       {tab === "Explore" && data && <Explore rows={data.table} />}
       {tab === "Predict" && options && <Predict options={options} />}
       {tab === "Assistant" && <Assistant />}
@@ -243,6 +244,69 @@ function Explore({ rows }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+function Restock({ options }) {
+  const [form, setForm] = useState({ store: options.stores[0], family: "BEVERAGES", stock: 0, onpromotion: 0, z: 1.65 });
+  const [plan, setPlan] = useState(null);
+  const [status, setStatus] = useState("");
+  const set = (key) => (e) => { setForm({ ...form, [key]: e.target.value }); setPlan(null); setStatus(""); };
+
+  async function run() {
+    setPlan(null);
+    setStatus("Calculating…");
+    try {
+      setPlan(await get("/restock", form));
+      setStatus("");
+    } catch (e) {
+      setStatus(e.message);
+    }
+  }
+
+  return (
+    <>
+      <div className="box">
+        <label>Store <select value={form.store} onChange={set("store")}>{options.stores.map((s) => <option key={s}>{s}</option>)}</select></label>
+        <label>Family <select value={form.family} onChange={set("family")}>{options.families.map((f) => <option key={f} value={f}>{label(f)}</option>)}</select></label>
+        <label>Stock already there <input type="number" min="0" value={form.stock} onChange={set("stock")} /></label>
+        <label>Items on promotion per day <input type="number" min="0" value={form.onpromotion} onChange={set("onpromotion")} /></label>
+        <label>Service level <select value={form.z} onChange={set("z")}>
+          <option value="1.28">90%</option><option value="1.65">95%</option><option value="2.33">99%</option>
+        </select></label>
+        <button className="on" onClick={run}>Plan delivery</button>
+        <p>{status}</p>
+      </div>
+      {plan && (
+        <>
+          <div className="grid">
+            {[["7-day forecast", plan.forecast_total], ["Safety stock", plan.safety_stock], ["Suggested delivery", plan.suggested_delivery]].map(([name, value]) => (
+              <div className="box" key={name}><div className="muted">{name}</div><h2>{num(value)}</h2></div>
+            ))}
+          </div>
+          <div className="box">
+            <b>Daily forecast</b>
+            <ResponsiveContainer width="100%" height={260}>
+              <AreaChart data={plan.days}>
+                <CartesianGrid stroke="#222" vertical={false} />
+                <XAxis dataKey="date" stroke="#777" />
+                <YAxis stroke="#777" tickFormatter={short} />
+                <Tooltip {...tip} formatter={(v) => num(v)} />
+                <Area type="monotone" dataKey="forecast" stroke="#22c55e" fill="#22c55e" fillOpacity={0.12} />
+              </AreaChart>
+            </ResponsiveContainer>
+            <table>
+              <thead><tr><th>Date</th><th>Forecast sales</th></tr></thead>
+              <tbody>{plan.days.map((d) => <tr key={d.date}><td>{d.date}</td><td>{num(d.forecast)}</td></tr>)}</tbody>
+            </table>
+          </div>
+          <div className="box muted">
+            Delivery = forecast + safety stock − stock already there. This is an estimate: it assumes delivery arrives before the week starts.
+            For perishable goods, deliver in smaller batches. Units differ between families.
+          </div>
+        </>
+      )}
+    </>
   );
 }
 

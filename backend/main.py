@@ -98,3 +98,46 @@ def daily(store: int | None = None, family: str | None = None):
     return [{"date": str(d.date()), "sales": round(float(r["sales"]), 1),
              "onpromotion": int(r["onpromotion"]), "stores": int(r["stores"])}
             for d, r in out.iterrows()]
+# Paste this at the bottom of backend/main.py
+@app.get("/restock")
+def restock(store: int, family: str, stock: float = 0, onpromotion: int = 0, z: float = 1.65):
+    if family not in families:
+        raise HTTPException(404, "Unknown family")
+    if stock < 0 or onpromotion < 0 or z < 0:
+        raise HTTPException(400, "Values cannot be negative")
+
+    data = filtered(store, family).set_index("date")
+    history = data["sales"]
+    last = sales["date"].max()
+
+    def features(day, promo):
+        lags = history.reindex([day - pd.Timedelta(days=d) for d in (7, 14, 21, 28)])
+        if lags.isna().any():
+            return None
+        lag_7, lag_14, lag_21, lag_28 = lags.tolist()
+        return {"lag_7": lag_7, "lag_14": lag_14, "lag_21": lag_21, "lag_28": lag_28,
+                "avg_4wk": lags.mean(), "weekday": day.dayofweek, "month": day.month,
+                "holiday": int(day in holidays), "onpromotion": promo,
+                "store_nbr": store, "family_code": families[family]}
+
+    # 1. Next 7 days
+    days = [last + pd.Timedelta(days=i) for i in range(1, 8)]
+    future = [features(d, onpromotion) for d in days]
+    # 2. Last 28 days (not used in training), to measure how wrong the model usually is
+    past = [(history[d], features(d, data.at[d, "onpromotion"]))
+            for d in data.index[data.index > last - pd.Timedelta(days=28)]]
+    past = [(actual, row) for actual, row in past if row]
+    if None in future or not past:
+        raise HTTPException(404, "Not enough history for this store and family")
+
+    forecast = model.predict(pd.DataFrame(future))
+    errors = pd.Series([a for a, _ in past]) - model.predict(pd.DataFrame([r for _, r in past]))
+    daily_error = float((errors ** 2).mean() ** 0.5)
+
+    total = float(forecast.sum())
+    safety = z * daily_error * 7 ** 0.5   # assumes daily errors are independent
+    return {"days": [{"date": str(d.date()), "forecast": round(float(f), 1)}
+                     for d, f in zip(days, forecast)],
+            "forecast_total": round(total, 1),
+            "safety_stock": round(safety, 1),
+            "suggested_delivery": round(max(0.0, total + safety - stock), 1)}
