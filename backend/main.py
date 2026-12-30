@@ -2,6 +2,7 @@ from pathlib import Path
 
 import joblib
 import pandas as pd
+from rag import router
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -14,6 +15,7 @@ families = dict(pd.read_csv(ART / "families.csv").values)  # name -> code
 model = joblib.load(ART / "model.joblib")
 
 app = FastAPI(title="SupplySense API")
+app.include_router(router)
 # Open to any website for now; limit to your frontend URL at deployment
 app.add_middleware(CORSMiddleware, allow_origins=["*"],
                    allow_methods=["*"], allow_headers=["*"])
