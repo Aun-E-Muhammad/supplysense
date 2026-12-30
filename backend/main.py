@@ -89,3 +89,12 @@ def by_family(store: int | None = None):
     return [{"family": name, "total": round(float(r["sum"]), 1),
              "average": round(float(r["mean"]), 1)}
             for name, r in grouped.iterrows()]
+@app.get("/daily")
+def daily(store: int | None = None, family: str | None = None):
+    df = filtered(store, family)
+    out = df.groupby("date").agg(sales=("sales", "sum"), onpromotion=("onpromotion", "sum"))
+    out["stores"] = df[df["sales"] > 0].groupby("date")["store_nbr"].nunique()
+    out = out.fillna(0)
+    return [{"date": str(d.date()), "sales": round(float(r["sales"]), 1),
+             "onpromotion": int(r["onpromotion"]), "stores": int(r["stores"])}
+            for d, r in out.iterrows()]

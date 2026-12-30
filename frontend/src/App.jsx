@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { LineChart, Line, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer } from "recharts";
+import { AreaChart, Area, PieChart, Pie, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer } from "recharts";
 
 // On Vercel, set VITE_API_URL to your Render backend address
 const API = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000";
@@ -13,15 +13,35 @@ async function get(path, params = {}) {
 }
 
 const css = `
-body{margin:0;font-family:system-ui,sans-serif;background:#f4f6f8;color:#1c2630}
-main{max-width:1000px;margin:auto;padding:16px}
-.box{background:#fff;border-radius:8px;padding:16px;margin:12px 0;overflow-x:auto}
-.row{display:flex;gap:12px;flex-wrap:wrap}.row>.box{flex:1;min-width:160px}
-button,select,input{font:inherit;padding:8px;margin:4px;border:1px solid #bbc;border-radius:6px}
-button.on{background:#176b50;color:#fff}
-table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px;border-bottom:1px solid #eee}
-th{cursor:pointer}`;
+@import url("https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap");
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;font-family:Poppins,system-ui,sans-serif;background:#0a0a0a;color:#ededed}
+.layout{display:flex;min-height:100vh}
+nav{width:220px;flex-shrink:0;border-right:1px solid #232323;padding:16px}
+nav h2{color:#22c55e;margin:4px 8px}nav p{margin:0 8px 16px;font-size:12px;color:#888}
+nav button{display:block;width:100%;text-align:left;border:0;background:none;color:#aaa;padding:10px 12px}
+nav button{transition:all .25s ease}
+nav button:hover,nav button:focus-visible{color:#4ade80;background:#102118;box-shadow:0 0 14px rgba(34,197,94,.55);text-shadow:0 0 8px rgba(74,222,128,.7);transform:translateX(4px)}
+nav button.on{background:#13251b;color:#22c55e}
+main{flex:1;min-width:0;padding:24px}
+.box{background:#141414;border:1px solid #262626;border-radius:14px;padding:18px;margin-bottom:16px;overflow-x:auto}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px}
+.split{display:grid;grid-template-columns:2fr 1fr;gap:16px}.split>*{min-width:0}
+.card{margin-bottom:16px}.card h2{margin:8px 0 4px;font-size:26px}
+.muted{color:#8a8a8a;font-size:13px}.up{color:#22c55e}.down{color:#f87171}
+.head{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+button,select,input{font:inherit;padding:8px 10px;margin:4px;border:1px solid #333;border-radius:8px;background:#1b1b1b;color:#ededed;cursor:pointer}
+button.on{background:#16a34a;color:#fff}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px;border-bottom:1px solid #242424}
+th{cursor:pointer;color:#8a8a8a}
+.key{display:flex;justify-content:space-between;gap:8px;font-size:13px;padding:3px 0}
+@media(max-width:800px){.layout{display:block}nav{width:auto;border-right:0}nav button{display:inline-block;width:auto}.split{grid-template-columns:1fr}main{padding:12px}}`;
 
+const tip = { contentStyle: { background: "#1b1b1b", border: "1px solid #333", borderRadius: 8 }, itemStyle: { color: "#ededed" } };
+const short = (v) => Intl.NumberFormat("en", { notation: "compact" }).format(v);
+// Display names only; the data and API keep the original names
+const label = (f) => f.replace(/^GROCERY II$/, "GROCERY 2").replace(/^GROCERY I$/, "GROCERY 1");
 const num = (v) => Number(v).toLocaleString();
 const TABS = ["Overview", "Explore", "Predict", "Assistant", "About"];
 
@@ -32,6 +52,7 @@ export default function App() {
   const [family, setFamily] = useState("");
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
+  const [soon, setSoon] = useState(false);
 
   useEffect(() => {
     get("/filters").then(setOptions).catch((e) => setError(e.message));
@@ -41,20 +62,30 @@ export default function App() {
     let current = true; // ignore late replies for old filters
     setData(null);
     setError("");
-    Promise.all([get("/summary", { store, family }), get("/trend", { store, family }), get("/by_family", { store })])
+    Promise.all([get("/summary", { store, family }), get("/daily", { store, family }), get("/by_family", { store })])
       .then(([summary, trend, table]) => current && setData({ summary, trend, table }))
       .catch((e) => current && setError(e.message));
     return () => { current = false; };
   }, [store, family]);
 
   return (
-    <main>
+    <div className="layout">
       <style>{css}</style>
-      <h1>SupplySense</h1>
-      <p>Grocery Supply Demand Intelligence</p>
-      {TABS.map((t) => (
-        <button key={t} className={t === tab ? "on" : ""} onClick={() => setTab(t)}>{t}</button>
-      ))}
+      <nav>
+        <h2>SupplySense</h2>
+        <p>Grocery Supply Demand Intelligence</p>
+        {TABS.map((t) => (
+          <button key={t} className={t === tab ? "on" : ""} onClick={() => { setTab(t); setSoon(false); }}>{t}</button>
+        ))}
+      </nav>
+      <main>
+      <div className="head">
+        <h1>{tab}</h1>
+        <div>
+          {soon && <span className="muted">Ordering is coming soon </span>}
+          <button className="on" onClick={() => setSoon(true)}>+ New Order</button>
+        </div>
+      </div>
       {error && <div className="box">Error: {error}</div>}
 
       {(tab === "Overview" || tab === "Explore") && options && (
@@ -67,7 +98,7 @@ export default function App() {
           Family
           <select value={family} onChange={(e) => setFamily(e.target.value)}>
             <option value="">All</option>
-            {options.families.map((f) => <option key={f}>{f}</option>)}
+            {options.families.map((f) => <option key={f} value={f}>{label(f)}</option>)}
           </select>
         </div>
       )}
@@ -78,38 +109,111 @@ export default function App() {
       {tab === "Predict" && options && <Predict options={options} />}
       {tab === "Assistant" && <Assistant />}
       {tab === "About" && <About />}
-    </main>
+      </main>
+    </div>
+  );
+}
+
+const sum = (rows, key) => rows.reduce((total, r) => total + r[key], 0);
+
+// Group daily rows into complete weeks or months only
+function group(rows, period) {
+  if (period === "Daily") return rows;
+  const groups = {};
+  rows.forEach((r) => {
+    const d = new Date(r.date);
+    const monday = new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400000);
+    const key = period === "Weekly" ? monday.toISOString().slice(0, 10) : r.date.slice(0, 7);
+    groups[key] = groups[key] || { date: key, sales: 0, days: 0 };
+    groups[key].sales += r.sales;
+    groups[key].days += 1;
+  });
+  const needed = (key) => (period === "Weekly" ? 7 : new Date(Date.UTC(+key.slice(0, 4), +key.slice(5), 0)).getUTCDate());
+  return Object.values(groups).filter((g) => g.days >= needed(g.date));
+}
+
+function Card({ label, value, now, before, rows, field, color }) {
+  const change = before ? ((now - before) / before) * 100 : null;
+  return (
+    <div className="box card">
+      <div className="muted">{label}</div>
+      <h2>{value}</h2>
+      <div className={change >= 0 ? "up" : "down"}>
+        {change === null ? "No earlier data" : `${change >= 0 ? "▲" : "▼"} ${Math.abs(change).toFixed(1)}%`}
+      </div>
+      <ResponsiveContainer width="100%" height={50}>
+        <AreaChart data={rows}>
+          <YAxis hide domain={["dataMin", "dataMax"]} />
+          <Area dataKey={field} stroke={color} fill={color} fillOpacity={0.15} dot={false} />
+        </AreaChart>
+      </ResponsiveContainer>
+    </div>
   );
 }
 
 function Overview({ data }) {
-  const cards = [["Total sales", "total_sales"], ["Average per day", "average_daily_sales"], ["Stores", "stores"], ["Families", "families"]];
-  const top = [...data.table].sort((a, b) => b.total - a.total).slice(0, 10);
+  const [period, setPeriod] = useState("Daily");
+  const now = data.trend.slice(-28);
+  const before = data.trend.slice(-56, -28);
+  const mean = (rows, key) => (rows.length ? sum(rows, key) / rows.length : 0);
+  const cards = [
+    ["Sales", "sales", sum, "#22c55e"],
+    ["Average daily sales", "sales", mean, "#14b8a6"],
+    ["Items on promotion", "onpromotion", sum, "#f59e0b"],
+    ["Active stores per day", "stores", mean, "#3b82f6"],
+  ];
+
+  const sorted = [...data.table].sort((a, b) => b.total - a.total);
+  const colors = ["#22c55e", "#14b8a6", "#3b82f6", "#a855f7", "#f59e0b", "#525252"];
+  const all = sum(sorted, "total");
+  const slices = [...sorted.slice(0, 5), { family: "Others", total: sum(sorted.slice(5), "total") }]
+    .map((s, i) => ({ ...s, name: label(s.family), fill: colors[i] }));
+
   return (
     <>
-      <div className="row">
-        {cards.map(([label, key]) => (
-          <div className="box" key={key}>{label}<h2>{num(data.summary[key])}</h2></div>
+      <p className="muted">Cards show the last 28 days of data, compared with the 28 days before.</p>
+      <div className="grid">
+        {cards.map(([label, field, calc, color]) => (
+          <Card key={label} label={label} field={field} color={color} rows={now}
+            value={short(calc(now, field))} now={calc(now, field)} before={calc(before, field)} />
         ))}
       </div>
-      <div className="box">
-        <h3>Daily sales in 2017</h3>
-        <ResponsiveContainer width="100%" height={300}>
-          <LineChart data={data.trend}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis dataKey="date" /><YAxis width={80} /><Tooltip />
-            <Line dataKey="sales" stroke="#176b50" dot={false} />
-          </LineChart>
-        </ResponsiveContainer>
-      </div>
-      <div className="box">
-        <h3>Top 10 families (selected store)</h3>
-        <ResponsiveContainer width="100%" height={340}>
-          <BarChart data={top} layout="vertical">
-            <XAxis type="number" /><YAxis type="category" dataKey="family" width={150} interval={0} /><Tooltip />
-            <Bar dataKey="total" fill="#176b50" />
-          </BarChart>
-        </ResponsiveContainer>
+      <div className="split">
+        <div className="box">
+          <div className="head">
+            <div><b>Sales trend</b><div className="muted">2017, complete periods only</div></div>
+            <div>
+              {["Daily", "Weekly", "Monthly"].map((p) => (
+                <button key={p} className={p === period ? "on" : ""} onClick={() => setPeriod(p)}>{p}</button>
+              ))}
+            </div>
+          </div>
+          <ResponsiveContainer width="100%" height={320}>
+            <AreaChart data={group(data.trend, period)}>
+              <CartesianGrid stroke="#222" vertical={false} />
+              <XAxis dataKey="date" stroke="#777" />
+              <YAxis stroke="#777" tickFormatter={short} />
+              <Tooltip {...tip} formatter={(v) => num(Math.round(v))} />
+              <Area type="monotone" dataKey="sales" stroke="#22c55e" fill="#22c55e" fillOpacity={0.12} />
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+        <div className="box">
+          <b>Top families</b>
+          <div className="muted">Share of 2017 sales, selected store</div>
+          <ResponsiveContainer width="100%" height={200}>
+            <PieChart>
+              <Pie data={slices} dataKey="total" nameKey="name" innerRadius={55} outerRadius={85} stroke="none" />
+              <Tooltip {...tip} formatter={(v) => num(Math.round(v))} />
+            </PieChart>
+          </ResponsiveContainer>
+          {slices.map((s) => (
+            <div className="key" key={s.family}>
+              <span><span style={{ color: s.fill }}>● </span>{s.name}</span>
+              <b>{all ? ((s.total / all) * 100).toFixed(1) : 0}%</b>
+            </div>
+          ))}
+        </div>
       </div>
     </>
   );
@@ -119,7 +223,7 @@ function Explore({ rows }) {
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState("total");
   const shown = rows
-    .filter((r) => r.family.toLowerCase().includes(search.toLowerCase()))
+    .filter((r) => label(r.family).toLowerCase().includes(search.toLowerCase()))
     .sort((a, b) => (sort === "family" ? a.family.localeCompare(b.family) : b[sort] - a[sort]));
   return (
     <div className="box">
@@ -134,7 +238,7 @@ function Explore({ rows }) {
         </thead>
         <tbody>
           {shown.map((r) => (
-            <tr key={r.family}><td>{r.family}</td><td>{num(r.total)}</td><td>{num(r.average)}</td></tr>
+            <tr key={r.family}><td>{label(r.family)}</td><td>{num(r.total)}</td><td>{num(r.average)}</td></tr>
           ))}
         </tbody>
       </table>
@@ -162,7 +266,7 @@ function Predict({ options }) {
   return (
     <div className="box">
       <label>Store <select value={form.store} onChange={set("store")}>{options.stores.map((s) => <option key={s}>{s}</option>)}</select></label>
-      <label>Family <select value={form.family} onChange={set("family")}>{options.families.map((f) => <option key={f}>{f}</option>)}</select></label>
+      <label>Family <select value={form.family} onChange={set("family")}>{options.families.map((f) => <option key={f} value={f}>{label(f)}</option>)}</select></label>
       <label>Date <input type="date" min={day(1)} max={day(7)} value={form.date} onChange={set("date")} /></label>
       <label>Items on promotion <input type="number" min="0" value={form.onpromotion} onChange={set("onpromotion")} /></label>
       <button className="on" onClick={run}>Predict</button>
